@@ -1,0 +1,77 @@
+﻿using Microsoft.EntityFrameworkCore;
+using System.Reflection.Emit;
+using TaskManagerAPI.Models;
+
+namespace TaskManagerAPI.Data;
+
+public class CineDbContext : DbContext
+{
+    public CineDbContext(DbContextOptions<CineDbContext> options) : base(options) { }
+
+    public DbSet<User> Usuarios => Set<User>();
+    public DbSet<Pelicula> Peliculas => Set<Pelicula>();
+    public DbSet<Sede> Sedes => Set<Sede>();
+    public DbSet<Sala> Salas => Set<Sala>();
+    public DbSet<Funcion> Funciones => Set<Funcion>();
+
+    protected override void OnModelCreating(ModelBuilder mb)
+    {
+        mb.Entity<User>(e =>
+        {
+            e.ToTable("usuarios");
+            e.Property(u => u.Nombre).HasMaxLength(60).IsRequired();
+            e.Property(u => u.Apellido).HasMaxLength(60).IsRequired();
+            e.Property(u => u.Email).HasMaxLength(254).IsRequired();
+            e.Property(u => u.PasswordHash).HasMaxLength(200).IsRequired();
+            e.Property(u => u.Celular).HasMaxLength(20).IsRequired();
+            e.Property(u => u.Cedula).HasMaxLength(10);
+            e.Property(u => u.Ciudad).HasMaxLength(60).IsRequired();
+            e.Property(u => u.Role).HasMaxLength(20).IsRequired();
+
+            e.HasIndex(u => u.Email).IsUnique().HasDatabaseName("ux_usuarios_email");
+            e.HasIndex(u => u.Cedula).IsUnique().HasDatabaseName("ux_usuarios_cedula");
+        });
+
+        mb.Entity<Pelicula>(e =>
+        {
+            e.ToTable("peliculas", t => t.HasCheckConstraint("ck_peliculas_estado", "\"Estado\" IN ('EnCartelera', 'Proximamente')"));
+            e.Property(p => p.Titulo).HasMaxLength(200).IsRequired();
+            e.Property(p => p.Sinopsis).HasMaxLength(2000).IsRequired();
+            e.Property(p => p.Clasificacion).HasMaxLength(20).IsRequired();
+            e.Property(p => p.Estado).HasMaxLength(20).IsRequired();
+            e.Property(p => p.Director).HasMaxLength(120).IsRequired();
+            e.Property(p => p.ColorA).HasMaxLength(9).IsRequired();
+            e.Property(p => p.ColorB).HasMaxLength(9).IsRequired();
+            e.Property(p => p.PosterUrl).HasMaxLength(500);
+            e.HasIndex(p => new { p.Estado, p.FechaEstreno });
+        });
+
+        mb.Entity<Sede>(e =>
+        {
+            e.ToTable("sedes");
+            e.Property(s => s.Nombre).HasMaxLength(100).IsRequired();
+            e.HasIndex(s => s.Nombre).IsUnique();
+        });
+
+        mb.Entity<Sala>(e =>
+        {
+            e.ToTable("salas");
+            e.Property(s => s.Nombre).HasMaxLength(50).IsRequired();
+            e.HasOne(s => s.Sede).WithMany(s => s.Salas).HasForeignKey(s => s.SedeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => new { s.SedeId, s.Nombre }).IsUnique();
+        });
+
+        mb.Entity<Funcion>(e =>
+        {
+            e.ToTable("funciones");
+            e.Property(f => f.Formato).HasMaxLength(10).IsRequired();
+            e.Property(f => f.Idioma).HasMaxLength(20).IsRequired();
+            e.Property(f => f.Inicio).HasColumnType("timestamp without time zone");
+            e.Property(f => f.Precio).HasPrecision(8, 2);
+            e.HasOne(f => f.Pelicula).WithMany(p => p.Funciones).HasForeignKey(f => f.PeliculaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(f => f.Sala).WithMany().HasForeignKey(f => f.SalaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(f => new { f.SalaId, f.Inicio }).IsUnique();
+            e.HasIndex(f => new { f.PeliculaId, f.Inicio });
+        });
+    }
+}

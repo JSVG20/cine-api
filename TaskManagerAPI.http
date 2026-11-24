@@ -1,0 +1,33 @@
+@TaskManagerAPI_HostAddress = http://localhost:5050
+
+### Registro
+POST {{TaskManagerAPI_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "nombre": "Ana",
+  "apellido": "Pérez",
+  "email": "ana@correo.com",
+  "celular": "0991234567",
+  "cedula": "0926687856",
+  "fechaNacimiento": "1995-04-20",
+  "ciudad": "Guayaquil",
+  "generosFavoritos": ["Acción", "Comedia"],
+  "password": "Demo12345",
+  "confirmPassword": "Demo12345",
+  "aceptaTerminos": true,
+  "aceptaPromociones": false
+}
+
+### Login
+POST {{TaskManagerAPI_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "ana@correo.com",
+  "password": "Demo12345"
+}
+
+### Perfil (pegar el token recibido)
+GET {{TaskManagerAPI_HostAddress}}/api/auth/me
+Authorization: Bearer PEGA_AQUI_EL_TOKEN
