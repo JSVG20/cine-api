@@ -1,6 +1,7 @@
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -9,16 +10,12 @@ using TaskManagerAPI.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Base de datos PostgreSQL (Supabase). La cadena de conexion NO va en appsettings.json:
-// en desarrollo viene de appsettings.Development.json; en produccion de la variable de entorno ConnectionStrings__Cine.
 var connectionString = builder.Configuration.GetConnectionString("Cine");
 if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("Falta la cadena de conexion ConnectionStrings:Cine (variable de entorno ConnectionStrings__Cine).");
 
 builder.Services.AddDbContext<CineDbContext>(o => o.UseNpgsql(connectionString));
 
-// JWT: la clave NO esta en appsettings.json. En desarrollo viene de appsettings.Development.json;
-// en produccion debe venir de variable de entorno (Jwt__Key) o secretos del servidor.
 var jwtKey = builder.Configuration["Jwt:Key"];
 if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
     throw new InvalidOperationException("Jwt:Key no configurada o demasiado corta (minimo 32 caracteres). Usa la variable de entorno Jwt__Key.");
@@ -41,7 +38,6 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 
-// Los errores de validacion se devuelven como { message, errors } para que el frontend los muestre.
 builder.Services.AddControllers().ConfigureApiBehaviorOptions(o =>
 {
     o.InvalidModelStateResponseFactory = ctx =>
@@ -60,7 +56,6 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(o =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-// Limite de intentos por IP en login/registro (frena fuerza bruta y registros masivos).
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -74,9 +69,16 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
 });
 
-builder.Services.AddScoped<IAuthService, AuthService>();
+ builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 
-// CORS para Angular: origenes configurables en appsettings (Cors:AllowedOrigins)
+builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IPeliculasService, PeliculasService>();
+
 var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? new[] { "http://localhost:4200" };
 builder.Services.AddCors(options =>
 {
@@ -88,12 +90,13 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-// En desarrollo: aplica migraciones pendientes (si existen) y carga los datos de ejemplo al arrancar.
-if (app.Environment.IsDevelopment())
+
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Seed:Enabled"))
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<CineDbContext>();
-    await db.Database.MigrateAsync();
+    if (app.Environment.IsDevelopment())
+        await db.Database.MigrateAsync();
     await DbSeeder.SeedAsync(db);
 }
 
@@ -103,6 +106,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseForwardedHeaders();
 app.UseCors("AllowAngular");
 //app.UseHttpsRedirection();
 app.UseRateLimiter();
