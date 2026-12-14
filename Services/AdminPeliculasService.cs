@@ -65,6 +65,7 @@ public class AdminPeliculasService : IAdminPeliculasService
         Aplicar(p, dto);
         await _db.SaveChangesAsync(ct);
 
+        await GenerarFuncionesAsync(id, ct);
         return new GuardarPeliculaResult(GuardarPeliculaStatus.Ok, ToDto(p, await ContarProximasAsync(id, ct)));
     }
 

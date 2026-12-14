@@ -7,6 +7,11 @@ public static class GeneradorFunciones
 {
     public const int DiasDeFunciones = 7;
 
+    private const int LimpiezaMin = 15;          // tiempo entre el final de una funcion y la siguiente en la misma sala
+    private const int PasoMin = 15;              // si la hora deseada no tiene sala libre, se prueba 15 min despues...
+    private const int DesplazamientoMaxMin = 90; // ...hasta un maximo de 90 minutos
+    private static readonly TimeSpan UltimoInicio = new(22, 45, 0);
+
     private static decimal PrecioDe(string formato) => formato switch
     {
         "3D" => 7.00m,
@@ -14,31 +19,23 @@ public static class GeneradorFunciones
         _ => 5.50m
     };
 
-    private static readonly string[] HorariosTodos = { "14:30", "16:45", "19:00", "21:15" };
-    private static readonly string[] HorariosTarde = { "17:00", "19:15", "21:30" };
-    private static readonly string[] HorariosFamilia = { "11:00", "13:15", "15:30", "17:45" };
+    private const int MaxFuncionesPorDia = 4;
+    private const int FuncionesPorSalaYDia = 4;      // para repartir: salas x 4 funciones entre las peliculas en cartelera
+    private const int SeparacionEntreFuncionesMin = 180;
+    private const int EscalonMin = 30;               // cada pelicula arranca 30 min distinto para no chocar todas a la misma hora
 
-    private sealed record Programacion(string[] Horarios, string[] Formatos, string[] Idiomas, int SalaBase);
-
-    private static readonly Dictionary<string, Programacion> Programaciones = new()
-    {
-        ["La Ciudad Dormida"] = new(HorariosTodos, new[] { "2D", "VIP" }, new[] { "Subtitulada" }, 0),
-        ["Cuarta Dimensión"] = new(HorariosTodos, new[] { "3D", "2D", "VIP" }, new[] { "Doblada", "Subtitulada" }, 1),
-        ["Risas en el Barrio"] = new(HorariosTodos, new[] { "2D" }, new[] { "Doblada" }, 2),
-        ["Corazón de Mangle"] = new(HorariosTodos, new[] { "2D", "VIP" }, new[] { "Doblada" }, 3),
-        ["Noche en la Hacienda"] = new(HorariosTarde, new[] { "2D" }, new[] { "Subtitulada" }, 0),
-        ["Las Aventuras de Pipo"] = new(HorariosFamilia, new[] { "3D", "2D" }, new[] { "Doblada" }, 0),
-        ["Operación Halcón Gris"] = new(HorariosTodos, new[] { "2D", "3D", "VIP" }, new[] { "Subtitulada", "Doblada" }, 4),
-        ["Voces del Manglar"] = new(new[] { "15:00", "18:00" }, new[] { "2D" }, new[] { "Doblada" }, 0),
-    };
+    private sealed record Programacion(TimeSpan[] Horarios, string[] Formatos, string[] Idiomas, int SalaBase);
 
     private static Programacion ProgramacionDe(Pelicula pelicula)
     {
-        if (Programaciones.TryGetValue(pelicula.Titulo, out var propia)) return propia;
-
         var familiar = pelicula.Generos.Contains("Animación");
+        var primera = TimeSpan.FromHours(familiar ? 10 : 11) + TimeSpan.FromMinutes((pelicula.Id % 5) * EscalonMin);
+        var horarios = Enumerable.Range(0, MaxFuncionesPorDia)
+            .Select(i => primera + TimeSpan.FromMinutes(i * SeparacionEntreFuncionesMin))
+            .ToArray();
+
         return new Programacion(
-            familiar ? HorariosFamilia : HorariosTodos,
+            horarios,
             new[] { "2D" },
             new[] { familiar ? "Doblada" : "Subtitulada" },
             pelicula.Id % 5);
@@ -61,43 +58,65 @@ public static class GeneradorFunciones
             .ToList();
         if (salasPorSede.Count == 0) return 0;
 
+        var totalSalas = salasPorSede.Sum(l => l.Count);
+        var enCartelera = await db.Peliculas.CountAsync(p => p.Estado == EstadoPelicula.EnCartelera, ct);
+        var porDia = Math.Clamp(totalSalas * FuncionesPorSalaYDia / Math.Max(enCartelera, 1), 1, MaxFuncionesPorDia);
+
         var futuras = await db.Funciones
             .Where(f => f.Inicio >= hoy)
-            .Select(f => new { f.PeliculaId, f.SalaId, f.Inicio })
+            .Select(f => new { f.PeliculaId, f.SalaId, f.Inicio, f.Pelicula.DuracionMin })
             .ToListAsync(ct);
-        var ocupadas = futuras.Select(f => (f.SalaId, f.Inicio)).ToHashSet();      
-        var yaProgramadas = futuras.Select(f => (f.PeliculaId, f.Inicio)).ToHashSet(); 
+
+        var ocupacion = new Dictionary<int, List<(DateTime Ini, DateTime Fin)>>();
+        var horasPorPelicula = new Dictionary<int, List<DateTime>>();
+        foreach (var f in futuras)
+        {
+            Reservar(ocupacion, f.SalaId, f.Inicio, f.Inicio + Duracion(f.DuracionMin));
+            if (!horasPorPelicula.TryGetValue(f.PeliculaId, out var l)) horasPorPelicula[f.PeliculaId] = l = new();
+            l.Add(f.Inicio);
+        }
 
         var creadas = 0;
         foreach (var pelicula in peliculas)
         {
             var prog = ProgramacionDe(pelicula);
+            var duracion = Duracion(pelicula.DuracionMin);
+            if (!horasPorPelicula.TryGetValue(pelicula.Id, out var propias)) horasPorPelicula[pelicula.Id] = propias = new();
 
             for (var dia = 0; dia < DiasDeFunciones; dia++)
             {
-                for (var i = 0; i < prog.Horarios.Length; i++)
+                for (var i = 0; i < porDia; i++)
                 {
-                    var inicio = hoy.AddDays(dia) + TimeSpan.Parse(prog.Horarios[i]);
-                    if (inicio <= ahora) continue;
-                    if (yaProgramadas.Contains((pelicula.Id, inicio))) continue;
+                    var deseada = hoy.AddDays(dia) + prog.Horarios[i];
 
-                    var sala = ElegirSala(salasPorSede, prog.SalaBase, i, inicio, ocupadas);
-                    if (sala is null) continue; 
+                    // Si la pelicula ya tiene una funcion en esa franja, no se repite (asi no se duplica al volver a generar).
+                    if (propias.Any(h => h >= deseada && h <= deseada.AddMinutes(DesplazamientoMaxMin))) continue;
 
-                    ocupadas.Add((sala.Id, inicio));
-                    yaProgramadas.Add((pelicula.Id, inicio));
-
-                    var formato = prog.Formatos[(i + dia) % prog.Formatos.Length];
-                    db.Funciones.Add(new Funcion
+                    for (var desplazamiento = 0; desplazamiento <= DesplazamientoMaxMin; desplazamiento += PasoMin)
                     {
-                        PeliculaId = pelicula.Id,
-                        SalaId = sala.Id,
-                        Formato = formato,
-                        Idioma = prog.Idiomas[i % prog.Idiomas.Length],
-                        Inicio = inicio,
-                        Precio = PrecioDe(formato)
-                    });
-                    creadas++;
+                        var inicio = deseada.AddMinutes(desplazamiento);
+                        if (inicio <= ahora) continue;
+                        if (inicio.TimeOfDay > UltimoInicio) break;
+
+                        var sala = ElegirSala(salasPorSede, prog.SalaBase, i, inicio, inicio + duracion, ocupacion);
+                        if (sala is null) continue; // sin sala libre a esa hora: se prueba un poco mas tarde
+
+                        Reservar(ocupacion, sala.Id, inicio, inicio + duracion);
+                        propias.Add(inicio);
+
+                        var formato = prog.Formatos[(i + dia) % prog.Formatos.Length];
+                        db.Funciones.Add(new Funcion
+                        {
+                            PeliculaId = pelicula.Id,
+                            SalaId = sala.Id,
+                            Formato = formato,
+                            Idioma = prog.Idiomas[i % prog.Idiomas.Length],
+                            Inicio = inicio,
+                            Precio = PrecioDe(formato)
+                        });
+                        creadas++;
+                        break;
+                    }
                 }
             }
         }
@@ -106,7 +125,17 @@ public static class GeneradorFunciones
         return creadas;
     }
 
-    private static Sala? ElegirSala(List<List<Sala>> salasPorSede, int salaBase, int indiceHorario, DateTime inicio, HashSet<(int SalaId, DateTime Inicio)> ocupadas)
+    private static TimeSpan Duracion(int duracionMin) => TimeSpan.FromMinutes(Math.Max(duracionMin, 1) + LimpiezaMin);
+
+    private static void Reservar(Dictionary<int, List<(DateTime Ini, DateTime Fin)>> ocupacion, int salaId, DateTime ini, DateTime fin)
+    {
+        if (!ocupacion.TryGetValue(salaId, out var lista)) ocupacion[salaId] = lista = new();
+        lista.Add((ini, fin));
+    }
+
+    // Prefiere la sala que le toca a la pelicula; si esta ocupada en ese rato, busca la siguiente libre (de cualquier sede).
+    private static Sala? ElegirSala(List<List<Sala>> salasPorSede, int salaBase, int indiceHorario, DateTime ini, DateTime fin,
+        Dictionary<int, List<(DateTime Ini, DateTime Fin)>> ocupacion)
     {
         for (var s = 0; s < salasPorSede.Count; s++)
         {
@@ -114,7 +143,8 @@ public static class GeneradorFunciones
             for (var k = 0; k < salas.Count; k++)
             {
                 var sala = salas[(salaBase + indiceHorario + k) % salas.Count];
-                if (!ocupadas.Contains((sala.Id, inicio))) return sala;
+                var libre = !ocupacion.TryGetValue(sala.Id, out var lista) || !lista.Any(o => ini < o.Fin && o.Ini < fin);
+                if (libre) return sala;
             }
         }
         return null;
