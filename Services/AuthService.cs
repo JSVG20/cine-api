@@ -15,18 +15,20 @@ public class AuthService : IAuthService
 {
     private const int SaltSize = 16;
     private const int HashSize = 32;
-    private const int Iterations = 210_000;   // recomendacion OWASP para PBKDF2-HMAC-SHA256
-
-    // Hash falso para igualar el tiempo de respuesta cuando el email no existe (evita enumerar usuarios).
+    private const int Iterations = 210_000;   
     private static readonly string DummyHash = HashPassword("dummy-password-for-timing");
 
     private readonly CineDbContext _db;
     private readonly IConfiguration _config;
+    private readonly ICorreoService _correo;
+    private readonly ILogger<AuthService> _log;
 
-    public AuthService(CineDbContext db, IConfiguration config)
+    public AuthService(CineDbContext db, IConfiguration config, ICorreoService correo, ILogger<AuthService> log)
     {
         _db = db;
         _config = config;
+        _correo = correo;
+        _log = log;
     }
 
     public static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
@@ -35,13 +37,32 @@ public class AuthService : IAuthService
     {
         var email = NormalizeEmail(dto.Email);
         var cedula = string.IsNullOrWhiteSpace(dto.Cedula) ? null : dto.Cedula.Trim();
+        var ahora = DateTime.UtcNow;
 
-        // Comprobacion previa para dar un error claro en el caso normal...
-        if (await _db.Usuarios.AnyAsync(u => u.Email == email))
+        var pendientes = await _db.Usuarios
+            .Where(u => !u.EmailVerificado && (u.Email == email || (cedula != null && u.Cedula == cedula)))
+            .ToListAsync();
+
+        var previa = pendientes.FirstOrDefault(u => u.Email == email);
+        if (previa?.CodigoEnviadoEn is { } ultimoEnvio)
+        {
+            var espera = CodigoVerificacion.SegundosEntreEnvios - (int)(ahora - ultimoEnvio).TotalSeconds;
+            if (espera > 0)
+                return new RegisterResult(RegisterStatus.DemasiadoPronto, EsperaSegundos: espera);
+        }
+
+        if (await _db.Usuarios.AnyAsync(u => u.EmailVerificado && u.Email == email))
             return new RegisterResult(RegisterStatus.EmailDuplicado);
-        if (cedula is not null && await _db.Usuarios.AnyAsync(u => u.Cedula == cedula))
+        if (cedula is not null && await _db.Usuarios.AnyAsync(u => u.EmailVerificado && u.Cedula == cedula))
             return new RegisterResult(RegisterStatus.CedulaDuplicada);
 
+        if (pendientes.Count > 0)
+        {
+            _db.Usuarios.RemoveRange(pendientes);
+            await _db.SaveChangesAsync();
+        }
+
+        var codigo = CodigoVerificacion.Generar();
         var user = new User
         {
             Nombre = dto.Nombre.Trim(),
@@ -52,11 +73,12 @@ public class AuthService : IAuthService
             Cedula = cedula,
             FechaNacimiento = dto.FechaNacimiento!.Value,
             Ciudad = dto.Ciudad,
-            GenerosFavoritos = dto.GenerosFavoritos.Distinct().ToList(),
             AceptaPromociones = dto.AceptaPromociones,
-            TerminosAceptadosEn = DateTime.UtcNow,
-            Role = Roles.Cliente   // el rol nunca viene del cliente
+            TerminosAceptadosEn = ahora,
+            Role = Roles.Cliente, 
+            EmailVerificado = false
         };
+        PrepararCodigo(user, codigo, ahora);
 
         _db.Usuarios.Add(user);
 
@@ -64,7 +86,6 @@ public class AuthService : IAuthService
         {
             await _db.SaveChangesAsync();
         }
-        // ...y los indices unicos de la base cubren la carrera entre dos registros simultaneos.
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg)
         {
             return pg.ConstraintName == "ux_usuarios_cedula"
@@ -72,19 +93,102 @@ public class AuthService : IAuthService
                 : new RegisterResult(RegisterStatus.EmailDuplicado);
         }
 
-        return new RegisterResult(RegisterStatus.Ok, ToResponse(user));
+        try
+        {
+            await _correo.EnviarCodigoVerificacionAsync(user.Email, user.Nombre, codigo);
+        }
+        catch (CorreoException ex)
+        {
+            _log.LogError(ex, "No se pudo enviar el codigo de confirmacion a {Email}", user.Email);
+            _db.Usuarios.Remove(user);
+            await _db.SaveChangesAsync();
+            return new RegisterResult(RegisterStatus.ErrorCorreo);
+        }
+
+        return new RegisterResult(RegisterStatus.Ok, new RegisterResponseDto { Email = user.Email });
     }
 
-    public async Task<AuthResponseDto?> LoginAsync(LoginDto dto)
+    public async Task<VerificarResult> VerificarEmailAsync(VerificarEmailDto dto)
+    {
+        var email = NormalizeEmail(dto.Email);
+        var user = await _db.Usuarios.FirstOrDefaultAsync(u => u.Email == email);
+
+        if (user is null || user.EmailVerificado || user.CodigoVerificacionHash is null || user.CodigoExpiraEn is null)
+            return new VerificarResult(VerificarStatus.CodigoInvalido);
+
+        if (user.CodigoIntentos >= CodigoVerificacion.MaximoIntentos)
+            return new VerificarResult(VerificarStatus.DemasiadosIntentos);
+
+        if (user.CodigoExpiraEn < DateTime.UtcNow)
+            return new VerificarResult(VerificarStatus.CodigoInvalido);
+
+        if (!CodigoVerificacion.Coincide(ClaveHmac(), user.Id, dto.Codigo, user.CodigoVerificacionHash))
+        {
+            user.CodigoIntentos++;
+            await _db.SaveChangesAsync();
+            return new VerificarResult(user.CodigoIntentos >= CodigoVerificacion.MaximoIntentos
+                ? VerificarStatus.DemasiadosIntentos
+                : VerificarStatus.CodigoInvalido);
+        }
+
+        user.EmailVerificado = true;
+        user.CodigoVerificacionHash = null;
+        user.CodigoExpiraEn = null;
+        user.CodigoEnviadoEn = null;
+        user.CodigoIntentos = 0;
+        await _db.SaveChangesAsync();
+
+        return new VerificarResult(VerificarStatus.Ok, ToResponse(user));
+    }
+
+    public async Task ReenviarCodigoAsync(string email)
+    {
+        var normalizado = NormalizeEmail(email);
+        var user = await _db.Usuarios.FirstOrDefaultAsync(u => u.Email == normalizado);
+        if (user is null || user.EmailVerificado) return;
+
+        var ahora = DateTime.UtcNow;
+        if (user.CodigoEnviadoEn is { } ultimo && (ahora - ultimo).TotalSeconds < CodigoVerificacion.SegundosEntreEnvios)
+            return;
+
+        var codigo = CodigoVerificacion.Generar();
+        PrepararCodigo(user, codigo, ahora);
+        await _db.SaveChangesAsync();
+
+        try
+        {
+            await _correo.EnviarCodigoVerificacionAsync(user.Email, user.Nombre, codigo);
+        }
+        catch (CorreoException ex)
+        {
+            _log.LogError(ex, "No se pudo reenviar el codigo de confirmacion a {Email}", user.Email);
+        }
+    }
+
+    private void PrepararCodigo(User user, string codigo, DateTime ahora)
+    {
+        user.CodigoVerificacionHash = CodigoVerificacion.Hash(ClaveHmac(), user.Id, codigo);
+        user.CodigoExpiraEn = ahora.AddMinutes(CodigoVerificacion.MinutosDeVigencia);
+        user.CodigoEnviadoEn = ahora;
+        user.CodigoIntentos = 0;
+    }
+
+    private string ClaveHmac() =>
+        _config["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key no configurada.");
+
+    public async Task<LoginResult> LoginAsync(LoginDto dto)
     {
         var email = NormalizeEmail(dto.Email);
         var user = await _db.Usuarios.AsNoTracking().FirstOrDefaultAsync(u => u.Email == email);
 
         var ok = VerifyPassword(dto.Password, user?.PasswordHash ?? DummyHash);
         if (user is null || !ok)
-            return null;
+            return new LoginResult(LoginStatus.Invalido);
 
-        return ToResponse(user);
+        if (!user.EmailVerificado)
+            return new LoginResult(LoginStatus.EmailNoVerificado);
+
+        return new LoginResult(LoginStatus.Ok, ToResponse(user));
     }
 
     public async Task<ProfileDto?> GetProfileAsync(Guid userId)
@@ -138,7 +242,6 @@ public class AuthService : IAuthService
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    // Formato almacenado: iteraciones.salt.hash (base64). Salt aleatorio por usuario.
     private static string HashPassword(string password)
     {
         var salt = RandomNumberGenerator.GetBytes(SaltSize);

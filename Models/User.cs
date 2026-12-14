@@ -16,6 +16,12 @@ public class User
     public DateTime TerminosAceptadosEn { get; set; }
     public string Role { get; set; } = Roles.Cliente;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public bool EmailVerificado { get; set; }
+    public string? CodigoVerificacionHash { get; set; }   
+    public DateTime? CodigoExpiraEn { get; set; }          
+    public DateTime? CodigoEnviadoEn { get; set; }         
+    public int CodigoIntentos { get; set; }               
 }
 
 public static class Roles

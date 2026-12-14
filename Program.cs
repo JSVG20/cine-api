@@ -80,6 +80,13 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.KnownProxies.Clear();
 });
 
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Brevo:ApiKey"]))
+    builder.Services.AddHttpClient<ICorreoService, BrevoCorreoService>(c => c.Timeout = TimeSpan.FromSeconds(15));
+else if (builder.Environment.IsDevelopment())
+    builder.Services.AddSingleton<ICorreoService, ConsolaCorreoService>();
+else
+    builder.Services.AddSingleton<ICorreoService, SinConfigurarCorreoService>();
+
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IPeliculasService, PeliculasService>();
 builder.Services.AddScoped<IAdminPeliculasService, AdminPeliculasService>();

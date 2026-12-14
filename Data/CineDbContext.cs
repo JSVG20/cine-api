@@ -1,5 +1,4 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using System.Reflection.Emit;
 using TaskManagerAPI.Models;
 
 namespace TaskManagerAPI.Data;
@@ -27,7 +26,7 @@ public class CineDbContext : DbContext
             e.Property(u => u.Cedula).HasMaxLength(10);
             e.Property(u => u.Ciudad).HasMaxLength(60).IsRequired();
             e.Property(u => u.Role).HasMaxLength(20).IsRequired();
-
+            e.Property(u => u.CodigoVerificacionHash).HasMaxLength(100);
             e.HasIndex(u => u.Email).IsUnique().HasDatabaseName("ux_usuarios_email");
             e.HasIndex(u => u.Cedula).IsUnique().HasDatabaseName("ux_usuarios_cedula");
         });
