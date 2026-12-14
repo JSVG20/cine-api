@@ -91,6 +91,7 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IPeliculasService, PeliculasService>();
 builder.Services.AddScoped<IAdminPeliculasService, AdminPeliculasService>();
 builder.Services.AddScoped<IAdminUsuariosService, AdminUsuariosService>();
+builder.Services.AddScoped<IAuthService, AuthService>();
 
 var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? new[] { "http://localhost:4200" };
 builder.Services.AddCors(options =>

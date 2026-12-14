@@ -47,10 +47,10 @@ public class AdminPeliculasService : IAdminPeliculasService
 
         var p = new Pelicula();
         Aplicar(p, dto);
-        _db.Peliculas.Add(p);
         await _db.SaveChangesAsync(ct);
 
-        return new GuardarPeliculaResult(GuardarPeliculaStatus.Ok, ToDto(p, 0));
+        await GenerarFuncionesAsync(p.Id, ct);
+        return new GuardarPeliculaResult(GuardarPeliculaStatus.Ok, ToDto(p, await ContarProximasAsync(p.Id, ct)));
     }
 
     public async Task<GuardarPeliculaResult> ActualizarAsync(int id, PeliculaGuardarDto dto, CancellationToken ct = default)
@@ -76,6 +76,17 @@ public class AdminPeliculasService : IAdminPeliculasService
         _db.Peliculas.Remove(p);
         await _db.SaveChangesAsync(ct);
         return true;
+    }
+    private async Task GenerarFuncionesAsync(int peliculaId, CancellationToken ct)
+    {
+        try
+        {
+            await GeneradorFunciones.GenerarAsync(_db, peliculaId, ct);
+        }
+        catch (DbUpdateException)
+        {
+            
+        }
     }
 
     private Task<bool> TituloExisteAsync(string titulo, int? exceptoId, CancellationToken ct)
