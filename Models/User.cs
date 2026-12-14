@@ -21,6 +21,9 @@ public class User
 public static class Roles
 {
     public const string Cliente = "Cliente";
-    public const string Taquillero = "Taquillero";
     public const string Admin = "Admin";
+
+    public static readonly string[] Todos = { Cliente, Admin };
+
+    public static bool EsValido(string? valor) => valor is not null && Todos.Contains(valor);
 }

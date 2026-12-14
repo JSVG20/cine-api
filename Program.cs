@@ -1,11 +1,13 @@
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using TaskManagerAPI.Data;
+using TaskManagerAPI.Security;
 using TaskManagerAPI.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -36,7 +38,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(o =>
+    o.AddPolicy(Politicas.Admin, p => p.RequireAuthenticatedUser().AddRequirements(new AdminRequirement())));
+builder.Services.AddScoped<IAuthorizationHandler, AdminHandler>();
 
 builder.Services.AddControllers().ConfigureApiBehaviorOptions(o =>
 {
@@ -69,7 +73,7 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
 });
 
- builder.Services.Configure<ForwardedHeadersOptions>(o =>
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
     o.KnownIPNetworks.Clear();
@@ -78,6 +82,8 @@ builder.Services.AddRateLimiter(o =>
 
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IPeliculasService, PeliculasService>();
+builder.Services.AddScoped<IAdminPeliculasService, AdminPeliculasService>();
+builder.Services.AddScoped<IAdminUsuariosService, AdminUsuariosService>();
 
 var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? new[] { "http://localhost:4200" };
 builder.Services.AddCors(options =>
@@ -89,7 +95,6 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
-
 
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Seed:Enabled"))
 {
@@ -108,7 +113,6 @@ if (app.Environment.IsDevelopment())
 
 app.UseForwardedHeaders();
 app.UseCors("AllowAngular");
-//app.UseHttpsRedirection();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

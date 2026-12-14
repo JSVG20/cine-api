@@ -43,7 +43,6 @@ public class PeliculasController : ControllerBase
 
         var peliculas = await query.ToListAsync(ct);
 
-        // En cartelera: las mas recientes primero. Proximamente: la que estrena antes primero.
         var lista = peliculas
             .OrderBy(p => p.Estado)
             .ThenByDescending(p => p.Estado == EstadoPelicula.EnCartelera ? p.FechaEstreno.DayNumber : -p.FechaEstreno.DayNumber)
@@ -54,7 +53,6 @@ public class PeliculasController : ControllerBase
         return Ok(lista);
     }
 
-    // GET /api/peliculas/3  (incluye las funciones de los proximos 7 dias)
     [HttpGet("{id:int}")]
     public async Task<IActionResult> Detalle(int id, CancellationToken ct)
     {
@@ -76,7 +74,6 @@ public class PeliculasController : ControllerBase
             p.FechaEstreno, p.Director, p.Reparto, p.ColorA, p.ColorB, p.PosterUrl, funciones));
     }
 
-    // Para que "%" y "_" escritos por el usuario se busquen como texto normal en el ILIKE.
     private static string EscaparLike(string texto) =>
         texto.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 }
