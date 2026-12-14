@@ -2,14 +2,12 @@
 using TaskManagerAPI.Models;
 
 namespace TaskManagerAPI.Data;
-
 public static class GeneradorFunciones
 {
     public const int DiasDeFunciones = 7;
 
-    private const int LimpiezaMin = 15;          // tiempo entre el final de una funcion y la siguiente en la misma sala
-    private const int PasoMin = 15;              // si la hora deseada no tiene sala libre, se prueba 15 min despues...
-    private const int DesplazamientoMaxMin = 90; // ...hasta un maximo de 90 minutos
+    private const int LimpiezaMin = 15;          
+    private const int PasoMin = 15;              
     private static readonly TimeSpan UltimoInicio = new(22, 45, 0);
 
     private static decimal PrecioDe(string formato) => formato switch
@@ -20,9 +18,9 @@ public static class GeneradorFunciones
     };
 
     private const int MaxFuncionesPorDia = 4;
-    private const int FuncionesPorSalaYDia = 4;      // para repartir: salas x 4 funciones entre las peliculas en cartelera
+    private const int FuncionesPorSalaYDia = 4;    
     private const int SeparacionEntreFuncionesMin = 180;
-    private const int EscalonMin = 30;               // cada pelicula arranca 30 min distinto para no chocar todas a la misma hora
+    private const int EscalonMin = 30;              
 
     private sealed record Programacion(TimeSpan[] Horarios, string[] Formatos, string[] Idiomas, int SalaBase);
 
@@ -76,41 +74,43 @@ public static class GeneradorFunciones
             l.Add(f.Inicio);
         }
 
+        var programaciones = peliculas.ToDictionary(p => p.Id, ProgramacionDe);
+        foreach (var p in peliculas)
+            if (!horasPorPelicula.ContainsKey(p.Id)) horasPorPelicula[p.Id] = new();
+
         var creadas = 0;
-        foreach (var pelicula in peliculas)
+        for (var dia = 0; dia < DiasDeFunciones; dia++)
         {
-            var prog = ProgramacionDe(pelicula);
-            var duracion = Duracion(pelicula.DuracionMin);
-            if (!horasPorPelicula.TryGetValue(pelicula.Id, out var propias)) horasPorPelicula[pelicula.Id] = propias = new();
+            var fecha = hoy.AddDays(dia);
 
-            for (var dia = 0; dia < DiasDeFunciones; dia++)
+            var yaTiene = peliculas.ToDictionary(p => p.Id, p => horasPorPelicula[p.Id].Count(h => h.Date == fecha));
+
+            for (var ronda = 0; ronda < porDia; ronda++)
             {
-                for (var i = 0; i < porDia; i++)
+                foreach (var pelicula in peliculas)
                 {
-                    var deseada = hoy.AddDays(dia) + prog.Horarios[i];
+                    if (yaTiene[pelicula.Id] > ronda) continue; 
 
-                    // Si la pelicula ya tiene una funcion en esa franja, no se repite (asi no se duplica al volver a generar).
-                    if (propias.Any(h => h >= deseada && h <= deseada.AddMinutes(DesplazamientoMaxMin))) continue;
+                    var prog = programaciones[pelicula.Id];
+                    var duracion = Duracion(pelicula.DuracionMin);
 
-                    for (var desplazamiento = 0; desplazamiento <= DesplazamientoMaxMin; desplazamiento += PasoMin)
+                    for (var inicio = fecha + prog.Horarios[ronda]; inicio.TimeOfDay <= UltimoInicio; inicio = inicio.AddMinutes(PasoMin))
                     {
-                        var inicio = deseada.AddMinutes(desplazamiento);
                         if (inicio <= ahora) continue;
-                        if (inicio.TimeOfDay > UltimoInicio) break;
 
-                        var sala = ElegirSala(salasPorSede, prog.SalaBase, i, inicio, inicio + duracion, ocupacion);
-                        if (sala is null) continue; // sin sala libre a esa hora: se prueba un poco mas tarde
+                        var sala = ElegirSala(salasPorSede, prog.SalaBase, ronda, inicio, inicio + duracion, ocupacion);
+                        if (sala is null) continue;
 
                         Reservar(ocupacion, sala.Id, inicio, inicio + duracion);
-                        propias.Add(inicio);
+                        horasPorPelicula[pelicula.Id].Add(inicio);
 
-                        var formato = prog.Formatos[(i + dia) % prog.Formatos.Length];
+                        var formato = prog.Formatos[(ronda + dia) % prog.Formatos.Length];
                         db.Funciones.Add(new Funcion
                         {
                             PeliculaId = pelicula.Id,
                             SalaId = sala.Id,
                             Formato = formato,
-                            Idioma = prog.Idiomas[i % prog.Idiomas.Length],
+                            Idioma = prog.Idiomas[ronda % prog.Idiomas.Length],
                             Inicio = inicio,
                             Precio = PrecioDe(formato)
                         });
