@@ -2,19 +2,20 @@
 using TaskManagerAPI.Data;
 using TaskManagerAPI.DTOs;
 using TaskManagerAPI.Models;
+using TaskManagerAPI.Options;
 
 namespace TaskManagerAPI.Services;
 
 public class AdminUsuariosService : IAdminUsuariosService
 {
-    private const int MaximoResultados = 200;
-
     private readonly CineDbContext _db;
+    private readonly CineOpciones _cine;
     private readonly ILogger<AdminUsuariosService> _log;
 
-    public AdminUsuariosService(CineDbContext db, ILogger<AdminUsuariosService> log)
+    public AdminUsuariosService(CineDbContext db, CineOpciones cine, ILogger<AdminUsuariosService> log)
     {
         _db = db;
+        _cine = cine;
         _log = log;
     }
 
@@ -33,7 +34,7 @@ public class AdminUsuariosService : IAdminUsuariosService
 
         var usuarios = await query
             .OrderByDescending(u => u.CreatedAt)
-            .Take(MaximoResultados)
+            .Take(_cine.Admin.MaximoResultadosUsuarios)
             .ToListAsync(ct);
 
         return usuarios.Select(ToDto).ToList();

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using TaskManagerAPI.DTOs;
+using TaskManagerAPI.Options;
 using TaskManagerAPI.Services;
 
 namespace TaskManagerAPI.Controllers;
@@ -12,10 +13,12 @@ namespace TaskManagerAPI.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly IAuthService _authService;
+    private readonly CineOpciones _cine;
 
-    public AuthController(IAuthService authService)
+    public AuthController(IAuthService authService, CineOpciones cine)
     {
         _authService = authService;
+        _cine = cine;
     }
 
     [HttpPost("register")]
@@ -53,7 +56,11 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> ResendCode([FromBody] ReenviarCodigoDto dto)
     {
         await _authService.ReenviarCodigoAsync(dto.Email);
-        return Ok(new { message = "Si el correo está pendiente de confirmar, te enviamos un código nuevo." });
+        return Ok(new
+        {
+            message = "Si el correo está pendiente de confirmar, te enviamos un código nuevo.",
+            segundosParaReenviar = _cine.Verificacion.SegundosEntreEnvios
+        });
     }
 
     [HttpPost("login")]

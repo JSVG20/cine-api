@@ -11,7 +11,6 @@ public class User
     public string? Cedula { get; set; }
     public DateOnly FechaNacimiento { get; set; }
     public string Ciudad { get; set; } = string.Empty;
-    public List<string> GenerosFavoritos { get; set; } = new();
     public bool AceptaPromociones { get; set; }
     public DateTime TerminosAceptadosEn { get; set; }
     public string Role { get; set; } = Roles.Cliente;

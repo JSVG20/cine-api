@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using TaskManagerAPI.Data;
+using TaskManagerAPI.Options;
 using TaskManagerAPI.Security;
 using TaskManagerAPI.Services;
 
@@ -17,6 +18,11 @@ if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("Falta la cadena de conexion ConnectionStrings:Cine (variable de entorno ConnectionStrings__Cine).");
 
 builder.Services.AddDbContext<CineDbContext>(o => o.UseNpgsql(connectionString));
+
+var cine = builder.Configuration.GetSection("Cine").Get<CineOpciones>()
+           ?? throw new InvalidOperationException("Falta la seccion \"Cine\" en appsettings.json.");
+cine.Validar();
+builder.Services.AddSingleton(cine);
 
 var jwtKey = builder.Configuration["Jwt:Key"];
 if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
@@ -70,7 +76,7 @@ builder.Services.AddRateLimiter(o =>
     };
     o.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = cine.Seguridad.IntentosAuthPorMinuto, Window = TimeSpan.FromMinutes(1) }));
 });
 
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
@@ -81,20 +87,21 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 });
 
 if (!string.IsNullOrWhiteSpace(builder.Configuration["Brevo:ApiKey"]))
-    builder.Services.AddHttpClient<ICorreoService, BrevoCorreoService>(c => c.Timeout = TimeSpan.FromSeconds(15));
+    builder.Services.AddHttpClient<ICorreoService, BrevoCorreoService>(c =>
+        c.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("Brevo:TimeoutSegundos") ?? throw new InvalidOperationException("Falta Brevo:TimeoutSegundos en appsettings.json.")));
 else if (builder.Environment.IsDevelopment())
     builder.Services.AddSingleton<ICorreoService, ConsolaCorreoService>();
 else
     builder.Services.AddSingleton<ICorreoService, SinConfigurarCorreoService>();
 
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddHostedService<RenovadorFuncionesService>();
 builder.Services.AddScoped<IPeliculasService, PeliculasService>();
 builder.Services.AddScoped<IAdminPeliculasService, AdminPeliculasService>();
 builder.Services.AddScoped<IAdminUsuariosService, AdminUsuariosService>();
-builder.Services.AddScoped<IAuthService, AuthService>();
-builder.Services.AddHostedService<RenovadorFuncionesService>();
 
-var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? new[] { "http://localhost:4200" };
+var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+              ?? throw new InvalidOperationException("Falta Cors:AllowedOrigins (origenes del frontend).");
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowAngular", policy =>
@@ -111,7 +118,7 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Seed:En
     var db = scope.ServiceProvider.GetRequiredService<CineDbContext>();
     if (app.Environment.IsDevelopment())
         await db.Database.MigrateAsync();
-    await DbSeeder.SeedAsync(db);
+    await DbSeeder.SeedAsync(db, cine);
 }
 
 if (app.Environment.IsDevelopment())

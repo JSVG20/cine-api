@@ -1,45 +1,38 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using TaskManagerAPI.Models;
+using TaskManagerAPI.Options;
 
 namespace TaskManagerAPI.Data;
+
+// Genera las funciones (horarios) de los proximos dias de las peliculas EN CARTELERA.
+// Sirve para cualquier pelicula (creada o editada desde el panel de admin), sin depender de su titulo.
+// Todos los numeros (precios, horas, dias, etc.) vienen de appsettings.json (seccion "Cine:Funciones").
+// Es idempotente: solo agrega lo que falta, nunca duplica ni toca funciones existentes.
 public static class GeneradorFunciones
 {
-    public const int DiasDeFunciones = 7;
-
-    private const int LimpiezaMin = 15;          
-    private const int PasoMin = 15;              
-    private static readonly TimeSpan UltimoInicio = new(22, 45, 0);
-
-    private static decimal PrecioDe(string formato) => formato switch
-    {
-        "3D" => 7.00m,
-        "VIP" => 9.50m,
-        _ => 5.50m
-    };
-
-    private const int MaxFuncionesPorDia = 4;
-    private const int FuncionesPorSalaYDia = 4;    
-    private const int SeparacionEntreFuncionesMin = 180;
-    private const int EscalonMin = 30;              
+    private static decimal PrecioDe(FuncionesOpciones cfg, string formato) =>
+        cfg.Precios.TryGetValue(formato, out var precio)
+            ? precio
+            : throw new InvalidOperationException($"No hay precio configurado para el formato '{formato}' (Cine:Funciones:Precios).");
 
     private sealed record Programacion(TimeSpan[] Horarios, string[] Formatos, string[] Idiomas, int SalaBase);
 
-    private static Programacion ProgramacionDe(Pelicula pelicula)
+    private static Programacion ProgramacionDe(Pelicula pelicula, FuncionesOpciones cfg, int totalSalas)
     {
-        var familiar = pelicula.Generos.Contains("Animación");
-        var primera = TimeSpan.FromHours(familiar ? 10 : 11) + TimeSpan.FromMinutes((pelicula.Id % 5) * EscalonMin);
-        var horarios = Enumerable.Range(0, MaxFuncionesPorDia)
-            .Select(i => primera + TimeSpan.FromMinutes(i * SeparacionEntreFuncionesMin))
+        var familiar = pelicula.Generos.Any(g => cfg.GenerosFamiliares.Contains(g));
+        var primera = (familiar ? cfg.PrimeraFuncionFamiliar : cfg.PrimeraFuncion)
+                      + TimeSpan.FromMinutes((pelicula.Id % cfg.Escalones) * cfg.EscalonMin);
+        var horarios = Enumerable.Range(0, cfg.MaxPorDia)
+            .Select(i => primera + TimeSpan.FromMinutes(i * cfg.SeparacionMin))
             .ToArray();
 
         return new Programacion(
             horarios,
-            new[] { "2D" },
-            new[] { familiar ? "Doblada" : "Subtitulada" },
-            pelicula.Id % 5);
+            new[] { cfg.FormatoPorDefecto },
+            new[] { familiar ? cfg.IdiomaFamiliar : cfg.IdiomaGeneral },
+            pelicula.Id % totalSalas);
     }
-
-    public static async Task<int> GenerarAsync(CineDbContext db, int? peliculaId = null, CancellationToken ct = default)
+    public static async Task<int> GenerarAsync(CineDbContext db, FuncionesOpciones cfg, int? peliculaId = null, CancellationToken ct = default)
     {
         var ahora = Hora.Ahora();
         var hoy = ahora.Date;
@@ -58,7 +51,7 @@ public static class GeneradorFunciones
 
         var totalSalas = salasPorSede.Sum(l => l.Count);
         var enCartelera = await db.Peliculas.CountAsync(p => p.Estado == EstadoPelicula.EnCartelera, ct);
-        var porDia = Math.Clamp(totalSalas * FuncionesPorSalaYDia / Math.Max(enCartelera, 1), 1, MaxFuncionesPorDia);
+        var porDia = Math.Clamp(totalSalas * cfg.FuncionesPorSalaYDia / Math.Max(enCartelera, 1), 1, cfg.MaxPorDia);
 
         var futuras = await db.Funciones
             .Where(f => f.Inicio >= hoy)
@@ -69,17 +62,17 @@ public static class GeneradorFunciones
         var horasPorPelicula = new Dictionary<int, List<DateTime>>();
         foreach (var f in futuras)
         {
-            Reservar(ocupacion, f.SalaId, f.Inicio, f.Inicio + Duracion(f.DuracionMin));
+            Reservar(ocupacion, f.SalaId, f.Inicio, f.Inicio + Duracion(cfg, f.DuracionMin));
             if (!horasPorPelicula.TryGetValue(f.PeliculaId, out var l)) horasPorPelicula[f.PeliculaId] = l = new();
             l.Add(f.Inicio);
         }
 
-        var programaciones = peliculas.ToDictionary(p => p.Id, ProgramacionDe);
+        var programaciones = peliculas.ToDictionary(p => p.Id, p => ProgramacionDe(p, cfg, totalSalas));
         foreach (var p in peliculas)
             if (!horasPorPelicula.ContainsKey(p.Id)) horasPorPelicula[p.Id] = new();
 
         var creadas = 0;
-        for (var dia = 0; dia < DiasDeFunciones; dia++)
+        for (var dia = 0; dia < cfg.DiasProgramados; dia++)
         {
             var fecha = hoy.AddDays(dia);
 
@@ -89,17 +82,17 @@ public static class GeneradorFunciones
             {
                 foreach (var pelicula in peliculas)
                 {
-                    if (yaTiene[pelicula.Id] > ronda) continue; 
+                    if (yaTiene[pelicula.Id] > ronda) continue; // esa funcion del dia ya existe
 
                     var prog = programaciones[pelicula.Id];
-                    var duracion = Duracion(pelicula.DuracionMin);
+                    var duracion = Duracion(cfg, pelicula.DuracionMin);
 
-                    for (var inicio = fecha + prog.Horarios[ronda]; inicio.TimeOfDay <= UltimoInicio; inicio = inicio.AddMinutes(PasoMin))
+                    for (var inicio = fecha + prog.Horarios[ronda]; inicio.TimeOfDay <= cfg.UltimoInicio; inicio = inicio.AddMinutes(cfg.PasoMin))
                     {
                         if (inicio <= ahora) continue;
 
                         var sala = ElegirSala(salasPorSede, prog.SalaBase, ronda, inicio, inicio + duracion, ocupacion);
-                        if (sala is null) continue;
+                        if (sala is null) continue; // sin sala libre a esa hora: se prueba un poco mas tarde
 
                         Reservar(ocupacion, sala.Id, inicio, inicio + duracion);
                         horasPorPelicula[pelicula.Id].Add(inicio);
@@ -112,7 +105,7 @@ public static class GeneradorFunciones
                             Formato = formato,
                             Idioma = prog.Idiomas[ronda % prog.Idiomas.Length],
                             Inicio = inicio,
-                            Precio = PrecioDe(formato)
+                            Precio = PrecioDe(cfg, formato)
                         });
                         creadas++;
                         break;
@@ -125,7 +118,7 @@ public static class GeneradorFunciones
         return creadas;
     }
 
-    private static TimeSpan Duracion(int duracionMin) => TimeSpan.FromMinutes(Math.Max(duracionMin, 1) + LimpiezaMin);
+    private static TimeSpan Duracion(FuncionesOpciones cfg, int duracionMin) => TimeSpan.FromMinutes(Math.Max(duracionMin, 1) + cfg.LimpiezaMin);
 
     private static void Reservar(Dictionary<int, List<(DateTime Ini, DateTime Fin)>> ocupacion, int salaId, DateTime ini, DateTime fin)
     {
@@ -133,7 +126,6 @@ public static class GeneradorFunciones
         lista.Add((ini, fin));
     }
 
-    // Prefiere la sala que le toca a la pelicula; si esta ocupada en ese rato, busca la siguiente libre (de cualquier sede).
     private static Sala? ElegirSala(List<List<Sala>> salasPorSede, int salaBase, int indiceHorario, DateTime ini, DateTime fin,
         Dictionary<int, List<(DateTime Ini, DateTime Fin)>> ocupacion)
     {

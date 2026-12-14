@@ -15,15 +15,14 @@ public class Pelicula
     public string Sinopsis { get; set; } = string.Empty;
     public List<string> Generos { get; set; } = new();
     public int DuracionMin { get; set; }
-    public string Clasificacion { get; set; } = "Todo público";   // Todo público, +12, +15, +18
+    public string Clasificacion { get; set; } = string.Empty;
     public string Estado { get; set; } = EstadoPelicula.EnCartelera;
     public DateOnly FechaEstreno { get; set; }
     public string Director { get; set; } = string.Empty;
     public List<string> Reparto { get; set; } = new();
 
-    // Mientras no haya afiches reales, el frontend dibuja el poster con estos dos colores.
-    public string ColorA { get; set; } = "#4f46e5";
-    public string ColorB { get; set; } = "#9333ea";
+    public string ColorA { get; set; } = string.Empty;
+    public string ColorB { get; set; } = string.Empty;
     public string? PosterUrl { get; set; }
 
     public List<Funcion> Funciones { get; set; } = new();

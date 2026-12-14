@@ -2,16 +2,19 @@
 using TaskManagerAPI.Data;
 using TaskManagerAPI.DTOs;
 using TaskManagerAPI.Models;
+using TaskManagerAPI.Options;
 
 namespace TaskManagerAPI.Services;
 
 public class AdminPeliculasService : IAdminPeliculasService
 {
     private readonly CineDbContext _db;
+    private readonly CineOpciones _cine;
 
-    public AdminPeliculasService(CineDbContext db)
+    public AdminPeliculasService(CineDbContext db, CineOpciones cine)
     {
         _db = db;
+        _cine = cine;
     }
 
     public async Task<IReadOnlyList<PeliculaAdminDto>> ListarAsync(CancellationToken ct = default)
@@ -82,7 +85,7 @@ public class AdminPeliculasService : IAdminPeliculasService
     {
         try
         {
-            await GeneradorFunciones.GenerarAsync(_db, peliculaId, ct);
+            await GeneradorFunciones.GenerarAsync(_db, _cine.Funciones, peliculaId, ct);
         }
         catch (DbUpdateException)
         {

@@ -8,6 +8,7 @@ using Npgsql;
 using TaskManagerAPI.Data;
 using TaskManagerAPI.DTOs;
 using TaskManagerAPI.Models;
+using TaskManagerAPI.Options;
 
 namespace TaskManagerAPI.Services;
 
@@ -20,13 +21,15 @@ public class AuthService : IAuthService
 
     private readonly CineDbContext _db;
     private readonly IConfiguration _config;
+    private readonly CineOpciones _cine;
     private readonly ICorreoService _correo;
     private readonly ILogger<AuthService> _log;
 
-    public AuthService(CineDbContext db, IConfiguration config, ICorreoService correo, ILogger<AuthService> log)
+    public AuthService(CineDbContext db, IConfiguration config, CineOpciones cine, ICorreoService correo, ILogger<AuthService> log)
     {
         _db = db;
         _config = config;
+        _cine = cine;
         _correo = correo;
         _log = log;
     }
@@ -46,7 +49,7 @@ public class AuthService : IAuthService
         var previa = pendientes.FirstOrDefault(u => u.Email == email);
         if (previa?.CodigoEnviadoEn is { } ultimoEnvio)
         {
-            var espera = CodigoVerificacion.SegundosEntreEnvios - (int)(ahora - ultimoEnvio).TotalSeconds;
+            var espera = _cine.Verificacion.SegundosEntreEnvios - (int)(ahora - ultimoEnvio).TotalSeconds;
             if (espera > 0)
                 return new RegisterResult(RegisterStatus.DemasiadoPronto, EsperaSegundos: espera);
         }
@@ -62,7 +65,7 @@ public class AuthService : IAuthService
             await _db.SaveChangesAsync();
         }
 
-        var codigo = CodigoVerificacion.Generar();
+        var codigo = CodigoVerificacion.Generar(_cine.Verificacion.Digitos);
         var user = new User
         {
             Nombre = dto.Nombre.Trim(),
@@ -75,7 +78,7 @@ public class AuthService : IAuthService
             Ciudad = dto.Ciudad,
             AceptaPromociones = dto.AceptaPromociones,
             TerminosAceptadosEn = ahora,
-            Role = Roles.Cliente, 
+            Role = Roles.Cliente,   
             EmailVerificado = false
         };
         PrepararCodigo(user, codigo, ahora);
@@ -105,18 +108,26 @@ public class AuthService : IAuthService
             return new RegisterResult(RegisterStatus.ErrorCorreo);
         }
 
-        return new RegisterResult(RegisterStatus.Ok, new RegisterResponseDto { Email = user.Email });
+        return new RegisterResult(RegisterStatus.Ok, new RegisterResponseDto
+        {
+            Email = user.Email,
+            SegundosParaReenviar = _cine.Verificacion.SegundosEntreEnvios,
+            MinutosDeVigencia = _cine.Verificacion.MinutosVigencia
+        });
     }
 
     public async Task<VerificarResult> VerificarEmailAsync(VerificarEmailDto dto)
     {
+        if (dto.Codigo.Length != _cine.Verificacion.Digitos)
+            return new VerificarResult(VerificarStatus.CodigoInvalido);
+
         var email = NormalizeEmail(dto.Email);
         var user = await _db.Usuarios.FirstOrDefaultAsync(u => u.Email == email);
 
         if (user is null || user.EmailVerificado || user.CodigoVerificacionHash is null || user.CodigoExpiraEn is null)
             return new VerificarResult(VerificarStatus.CodigoInvalido);
 
-        if (user.CodigoIntentos >= CodigoVerificacion.MaximoIntentos)
+        if (user.CodigoIntentos >= _cine.Verificacion.MaximoIntentos)
             return new VerificarResult(VerificarStatus.DemasiadosIntentos);
 
         if (user.CodigoExpiraEn < DateTime.UtcNow)
@@ -126,7 +137,7 @@ public class AuthService : IAuthService
         {
             user.CodigoIntentos++;
             await _db.SaveChangesAsync();
-            return new VerificarResult(user.CodigoIntentos >= CodigoVerificacion.MaximoIntentos
+            return new VerificarResult(user.CodigoIntentos >= _cine.Verificacion.MaximoIntentos
                 ? VerificarStatus.DemasiadosIntentos
                 : VerificarStatus.CodigoInvalido);
         }
@@ -148,10 +159,10 @@ public class AuthService : IAuthService
         if (user is null || user.EmailVerificado) return;
 
         var ahora = DateTime.UtcNow;
-        if (user.CodigoEnviadoEn is { } ultimo && (ahora - ultimo).TotalSeconds < CodigoVerificacion.SegundosEntreEnvios)
+        if (user.CodigoEnviadoEn is { } ultimo && (ahora - ultimo).TotalSeconds < _cine.Verificacion.SegundosEntreEnvios)
             return;
 
-        var codigo = CodigoVerificacion.Generar();
+        var codigo = CodigoVerificacion.Generar(_cine.Verificacion.Digitos);
         PrepararCodigo(user, codigo, ahora);
         await _db.SaveChangesAsync();
 
@@ -168,7 +179,7 @@ public class AuthService : IAuthService
     private void PrepararCodigo(User user, string codigo, DateTime ahora)
     {
         user.CodigoVerificacionHash = CodigoVerificacion.Hash(ClaveHmac(), user.Id, codigo);
-        user.CodigoExpiraEn = ahora.AddMinutes(CodigoVerificacion.MinutosDeVigencia);
+        user.CodigoExpiraEn = ahora.AddMinutes(_cine.Verificacion.MinutosVigencia);
         user.CodigoEnviadoEn = ahora;
         user.CodigoIntentos = 0;
     }
@@ -204,7 +215,6 @@ public class AuthService : IAuthService
             Cedula = u.Cedula,
             FechaNacimiento = u.FechaNacimiento,
             Ciudad = u.Ciudad,
-            GenerosFavoritos = u.GenerosFavoritos,
             AceptaPromociones = u.AceptaPromociones,
             Role = u.Role
         };
@@ -236,7 +246,7 @@ public class AuthService : IAuthService
             issuer: _config["Jwt:Issuer"],
             audience: _config["Jwt:Audience"],
             claims: claims,
-            expires: DateTime.UtcNow.AddHours(8),
+            expires: DateTime.UtcNow.AddHours(_cine.Seguridad.JwtHoras),
             signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(token);

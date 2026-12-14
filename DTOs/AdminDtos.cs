@@ -1,14 +1,12 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Text.RegularExpressions;
 using TaskManagerAPI.Models;
+using TaskManagerAPI.Options;
 
 namespace TaskManagerAPI.DTOs;
 
-
 public partial class PeliculaGuardarDto : IValidatableObject
 {
-    public static readonly string[] ClasificacionesPermitidas = { "Todo público", "+12", "+15", "+18" };
-
     [Required(ErrorMessage = "El título es obligatorio.")]
     [StringLength(200, ErrorMessage = "El título no puede pasar de 200 caracteres.")]
     public string Titulo { get; set; } = string.Empty;
@@ -37,8 +35,8 @@ public partial class PeliculaGuardarDto : IValidatableObject
 
     public List<string> Reparto { get; set; } = new();
 
-    public string ColorA { get; set; } = "#4f46e5";
-    public string ColorB { get; set; } = "#9333ea";
+    public string ColorA { get; set; } = string.Empty;
+    public string ColorB { get; set; } = string.Empty;
 
     public string? PosterUrl { get; set; }
 
@@ -47,15 +45,18 @@ public partial class PeliculaGuardarDto : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        var cine = (CineOpciones)(validationContext.GetService(typeof(CineOpciones))
+                   ?? throw new InvalidOperationException("CineOpciones no esta registrado."));
+
         if (string.IsNullOrWhiteSpace(Titulo))
             yield return new ValidationResult("El título es obligatorio.", new[] { nameof(Titulo) });
 
         if (Generos.Count == 0)
             yield return new ValidationResult("Elige al menos un género.", new[] { nameof(Generos) });
-        else if (Generos.Any(g => !RegisterDto.GenerosPermitidos.Contains(g)))
+        else if (Generos.Any(g => !cine.Catalogos.Generos.Contains(g)))
             yield return new ValidationResult("Hay un género no válido.", new[] { nameof(Generos) });
 
-        if (!ClasificacionesPermitidas.Contains(Clasificacion))
+        if (!cine.Catalogos.Clasificaciones.Contains(Clasificacion))
             yield return new ValidationResult("La clasificación no es válida.", new[] { nameof(Clasificacion) });
 
         if (!EstadoPelicula.EsValido(Estado))

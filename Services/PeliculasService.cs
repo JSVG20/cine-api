@@ -2,6 +2,7 @@
 using TaskManagerAPI.Data;
 using TaskManagerAPI.DTOs;
 using TaskManagerAPI.Models;
+using TaskManagerAPI.Options;
 
 namespace TaskManagerAPI.Services;
 
@@ -10,10 +11,12 @@ public class PeliculasService : IPeliculasService
     private const int DiasVisibles = 7;
 
     private readonly CineDbContext _db;
+    private readonly CineOpciones _cine;
 
-    public PeliculasService(CineDbContext db)
+    public PeliculasService(CineDbContext db, CineOpciones cine)
     {
         _db = db;
+        _cine = cine;
     }
 
     public async Task<IReadOnlyList<PeliculaResumenDto>> ListarAsync(string? estado, string? genero, string? q, CancellationToken ct = default)
@@ -49,7 +52,7 @@ public class PeliculasService : IPeliculasService
         if (p is null) return null;
 
         var ahora = Hora.Ahora();
-        var limite = ahora.Date.AddDays(DiasVisibles);
+        var limite = ahora.Date.AddDays(_cine.Funciones.DiasProgramados);
 
         var funciones = await _db.Funciones.AsNoTracking()
             .Where(f => f.PeliculaId == id && f.Inicio > ahora && f.Inicio < limite)

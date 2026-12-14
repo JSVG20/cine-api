@@ -1,10 +1,13 @@
 ﻿using System.ComponentModel.DataAnnotations;
 
 namespace TaskManagerAPI.DTOs;
+
 public class RegisterResponseDto
 {
     public string Email { get; set; } = string.Empty;
     public bool RequiereVerificacion { get; set; } = true;
+    public int SegundosParaReenviar { get; set; }   // el frontend los usa para la cuenta regresiva del reenvio
+    public int MinutosDeVigencia { get; set; }      // para avisar cuanto dura el codigo
 }
 
 public class VerificarEmailDto
@@ -14,7 +17,7 @@ public class VerificarEmailDto
     public string Email { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "El código es obligatorio.")]
-    [RegularExpression(@"^\d{6}$", ErrorMessage = "El código debe tener 6 dígitos.")]
+    [RegularExpression(@"^\d{4,10}$", ErrorMessage = "El código no es válido.")]
     public string Codigo { get; set; } = string.Empty;
 }
 

@@ -2,15 +2,16 @@
 using System.Text;
 
 namespace TaskManagerAPI.Services;
+
+// Codigo de confirmacion de correo: N digitos aleatorios (criptograficamente seguros). N sale de Cine:Verificacion:Digitos.
+// En la base de datos solo se guarda un HMAC del codigo (nunca el codigo), atado al usuario.
 public static class CodigoVerificacion
 {
-    public const int Digitos = 6;
-    public const int MinutosDeVigencia = 15;
-    public const int MaximoIntentos = 5;
-    public const int SegundosEntreEnvios = 60;
-
-    public static string Generar() =>
-        RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+    public static string Generar(int digitos)
+    {
+        var tope = (int)Math.Pow(10, digitos);
+        return RandomNumberGenerator.GetInt32(0, tope).ToString($"D{digitos}");
+    }
 
     public static string Hash(string clave, Guid usuarioId, string codigo)
     {
