@@ -12,6 +12,7 @@ public class CineDbContext : DbContext
     public DbSet<Sede> Sedes => Set<Sede>();
     public DbSet<Sala> Salas => Set<Sala>();
     public DbSet<Funcion> Funciones => Set<Funcion>();
+    public DbSet<AsientoFuncion> AsientosFuncion => Set<AsientoFuncion>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -71,6 +72,15 @@ public class CineDbContext : DbContext
             e.HasOne(f => f.Sala).WithMany().HasForeignKey(f => f.SalaId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(f => new { f.SalaId, f.Inicio }).IsUnique();
             e.HasIndex(f => new { f.PeliculaId, f.Inicio });
+        });
+
+        mb.Entity<AsientoFuncion>(e => 
+        {
+            e.ToTable("asientos_funcion", t => t.HasCheckConstraint("ck_asientos_estado", "\"Estado\" IN ('Retenido', 'Vendido')"));
+            e.Property(a => a.Estado).HasMaxLength(10).IsRequired();
+            e.HasOne(a => a.Funcion).WithMany().HasForeignKey(a => a.FuncionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(a => new { a.FuncionId, a.Fila, a.Columna }).IsUnique().HasDatabaseName("ux_asientos_funcion");
+            e.HasIndex(a => a.UsuarioId).HasDatabaseName("ix_asientos_funcion_usuario");
         });
     }
 }

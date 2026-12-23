@@ -99,7 +99,7 @@ builder.Services.AddHostedService<RenovadorFuncionesService>();
 builder.Services.AddScoped<IPeliculasService, PeliculasService>();
 builder.Services.AddScoped<IAdminPeliculasService, AdminPeliculasService>();
 builder.Services.AddScoped<IAdminUsuariosService, AdminUsuariosService>();
-
+builder.Services.AddScoped<IAsientosService, AsientosService>();
 var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
               ?? throw new InvalidOperationException("Falta Cors:AllowedOrigins (origenes del frontend).");
 builder.Services.AddCors(options =>

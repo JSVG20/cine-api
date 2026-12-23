@@ -1,8 +1,5 @@
 ﻿namespace TaskManagerAPI.Options;
 
-// Toda la configuracion "de negocio" del cine vive en appsettings.json (seccion "Cine") y se puede
-// cambiar sin tocar el codigo, tambien con variables de entorno (por ejemplo Cine__Funciones__Precios__VIP=10).
-// Las clases NO traen valores por defecto: si falta algo, la API no arranca y dice exactamente que falta.
 public class CineOpciones
 {
     public MarcaOpciones Marca { get; set; } = new();
@@ -14,6 +11,8 @@ public class CineOpciones
     public VerificacionOpciones Verificacion { get; set; } = new();
     public SeguridadOpciones Seguridad { get; set; } = new();
     public AdminOpciones Admin { get; set; } = new();
+    public AsientosOpciones Asientos { get; set; } = new();
+
 
     public void Validar()
     {
@@ -68,6 +67,10 @@ public class CineOpciones
         Positivo(Seguridad.IntentosAuthPorMinuto, "Cine:Seguridad:IntentosAuthPorMinuto");
 
         Positivo(Admin.MaximoResultadosUsuarios, "Cine:Admin:MaximoResultadosUsuarios");
+        if (Asientos.Filas is < 1 or > 26) faltas.Add("Cine:Asientos:Filas (entre 1 y 26");
+        Positivo(Asientos.Columnas, "Cine:Asientos:Columnas");
+        Positivo(Asientos.MaxPorCompra, "Cine:Asientos:MaxPorCompra");
+        Positivo(Asientos.MinutosRetencion, "Cine:Asientos:MinutosRetencion");
 
         if (faltas.Count > 0)
             throw new InvalidOperationException("Falta o es invalida la configuracion: " + string.Join(", ", faltas) + ". Revisa appsettings.json (seccion \"Cine\").");
@@ -137,4 +140,12 @@ public class SeguridadOpciones
 public class AdminOpciones
 {
     public int MaximoResultadosUsuarios { get; set; }
+}
+
+public class AsientosOpciones
+{
+    public int Filas {  get; set; }
+    public int Columnas { get; set; }
+    public int MaxPorCompra {  get; set; }
+    public int MinutosRetencion {  get; set; }
 }
