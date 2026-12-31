@@ -91,7 +91,7 @@ public class ComprasService : IComprasService
             PrecioUnitario = funcion.Precio,
             Total = total,
             ReferenciaPago = cobro.Referencia,
-            CreadoEn = DateTime.UtcNow
+            CreadoEn = DateTime.UtcNow,
             PosterUrl = afiche.PosterUrl,
             ColorA = afiche.ColorA,
             ColorB = afiche.ColorB,
@@ -121,5 +121,5 @@ public class ComprasService : IComprasService
 
     private static CompraDto ADto(Compra c, DateTime ahora) => new(
         c.Id, c.Codigo, c.Pelicula, c.Sede, c.Sala, c.Formato, c.Idioma, c.Inicio,
-                c.Asientos, c.Cantidad, c.Total, c.CreadoEn, c.Inicio > ahora, c.PosterUrl, c.ColorA, c.ColorB););
+                c.Asientos, c.Cantidad, c.Total, c.CreadoEn, c.Inicio > ahora, c.PosterUrl, c.ColorA, c.ColorB);
 }
