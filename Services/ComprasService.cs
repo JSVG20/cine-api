@@ -46,7 +46,10 @@ public class ComprasService : IComprasService
 
         if (reservados.Count == 0)
             return new ComprasResult(ComprasStatus.SinReserva, Mensaje: "No tienes asientos reservados o tu reserva venció. Elígelos otra vez.");
-
+        var afiche = await _db.Peliculas.AsNoTracking()
+            .Where(p => p.Id == funcion.PeliculaId)
+            .Select(p => new { p.PosterUrl, p.ColorA, p.ColorB })
+            .FirstAsync(ct);
         var ids = reservados.Select(a => a.Id).ToList();
         var total = funcion.Precio * reservados.Count;
 
@@ -89,6 +92,9 @@ public class ComprasService : IComprasService
             Total = total,
             ReferenciaPago = cobro.Referencia,
             CreadoEn = DateTime.UtcNow
+            PosterUrl = afiche.PosterUrl,
+            ColorA = afiche.ColorA,
+            ColorB = afiche.ColorB,
         };
 
         _db.Compras.Add(compra);
@@ -115,5 +121,5 @@ public class ComprasService : IComprasService
 
     private static CompraDto ADto(Compra c, DateTime ahora) => new(
         c.Id, c.Codigo, c.Pelicula, c.Sede, c.Sala, c.Formato, c.Idioma, c.Inicio,
-        c.Asientos, c.Cantidad, c.Total, c.CreadoEn, c.Inicio > ahora);
+                c.Asientos, c.Cantidad, c.Total, c.CreadoEn, c.Inicio > ahora, c.PosterUrl, c.ColorA, c.ColorB););
 }

@@ -102,6 +102,9 @@ public class CineDbContext : DbContext
             e.HasOne<Funcion>().WithMany().HasForeignKey(c => c.FuncionId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(c => c.Codigo).IsUnique().HasDatabaseName("ux_compras_codigo");
             e.HasIndex(c => new { c.UsuarioId, c.CreadoEn }).HasDatabaseName("ix_compras_usuario");
+            e.Property(c => c.PosterUrl).HasMaxLength(500);
+            e.Property(c => c.ColorA).HasMaxLength(9).IsRequired();
+            e.Property(c => c.ColorB).HasMaxLength(9).IsRequired();
         });
     }
 }
