@@ -10,6 +10,7 @@ using TaskManagerAPI.Data;
 using TaskManagerAPI.Options;
 using TaskManagerAPI.Security;
 using TaskManagerAPI.Services;
+using TaskManagerAPI.Services.Interfaces;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -100,6 +101,9 @@ builder.Services.AddScoped<IPeliculasService, PeliculasService>();
 builder.Services.AddScoped<IAdminPeliculasService, AdminPeliculasService>();
 builder.Services.AddScoped<IAdminUsuariosService, AdminUsuariosService>();
 builder.Services.AddScoped<IAsientosService, AsientosService>();
+builder.Services.AddSingleton<IPasarelaPago, PasarelaPagoSimulada>();
+builder.Services.AddScoped<IComprasService, ComprasService>();
+
 var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
               ?? throw new InvalidOperationException("Falta Cors:AllowedOrigins (origenes del frontend).");
 builder.Services.AddCors(options =>

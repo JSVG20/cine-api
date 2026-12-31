@@ -13,6 +13,7 @@ public class CineDbContext : DbContext
     public DbSet<Sala> Salas => Set<Sala>();
     public DbSet<Funcion> Funciones => Set<Funcion>();
     public DbSet<AsientoFuncion> AsientosFuncion => Set<AsientoFuncion>();
+    public DbSet<Compra> Compras => Set<Compra>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -81,6 +82,26 @@ public class CineDbContext : DbContext
             e.HasOne(a => a.Funcion).WithMany().HasForeignKey(a => a.FuncionId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(a => new { a.FuncionId, a.Fila, a.Columna }).IsUnique().HasDatabaseName("ux_asientos_funcion");
             e.HasIndex(a => a.UsuarioId).HasDatabaseName("ix_asientos_funcion_usuario");
+        });
+
+        mb.Entity<Compra>(e =>
+        {
+            e.ToTable("compras", t => t.HasCheckConstraint("ck_compras_cantidad", "\"Cantidad\" > 0"));
+            e.Property(c => c.Codigo).HasMaxLength(20).IsRequired();
+            e.Property(c => c.Pelicula).HasMaxLength(200).IsRequired();
+            e.Property(c => c.Sede).HasMaxLength(100).IsRequired();
+            e.Property(c => c.Sala).HasMaxLength(50).IsRequired();
+            e.Property(c => c.Formato).HasMaxLength(10).IsRequired();
+            e.Property(c => c.Idioma).HasMaxLength(20).IsRequired();
+            e.Property(c => c.Inicio).HasColumnType("timestamp without time zone");
+            e.Property(c => c.Asientos).HasMaxLength(200).IsRequired();
+            e.Property(c => c.PrecioUnitario).HasPrecision(8, 2);
+            e.Property(c => c.Total).HasPrecision(10, 2);
+            e.Property(c => c.ReferenciaPago).HasMaxLength(60).IsRequired();
+            e.HasOne(c => c.Usuario).WithMany().HasForeignKey(c => c.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Funcion>().WithMany().HasForeignKey(c => c.FuncionId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(c => c.Codigo).IsUnique().HasDatabaseName("ux_compras_codigo");
+            e.HasIndex(c => new { c.UsuarioId, c.CreadoEn }).HasDatabaseName("ix_compras_usuario");
         });
     }
 }

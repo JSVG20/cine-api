@@ -12,6 +12,7 @@ public class CineOpciones
     public SeguridadOpciones Seguridad { get; set; } = new();
     public AdminOpciones Admin { get; set; } = new();
     public AsientosOpciones Asientos { get; set; } = new();
+    public PagosOpciones Pagos {  get; set; } = new(); 
 
 
     public void Validar()
@@ -71,6 +72,7 @@ public class CineOpciones
         Positivo(Asientos.Columnas, "Cine:Asientos:Columnas");
         Positivo(Asientos.MaxPorCompra, "Cine:Asientos:MaxPorCompra");
         Positivo(Asientos.MinutosRetencion, "Cine:Asientos:MinutosRetencion");
+        Texto(Pagos.PrefijoCodigo, "Cine:Pagos:PrefijoCodigo");
 
         if (faltas.Count > 0)
             throw new InvalidOperationException("Falta o es invalida la configuracion: " + string.Join(", ", faltas) + ". Revisa appsettings.json (seccion \"Cine\").");
@@ -148,4 +150,9 @@ public class AsientosOpciones
     public int Columnas { get; set; }
     public int MaxPorCompra {  get; set; }
     public int MinutosRetencion {  get; set; }
+}
+
+public class PagosOpciones
+{
+    public string PrefijoCodigo { get; set; } = string.Empty;
 }
