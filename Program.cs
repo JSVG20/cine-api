@@ -103,6 +103,7 @@ builder.Services.AddScoped<IAdminUsuariosService, AdminUsuariosService>();
 builder.Services.AddScoped<IAsientosService, AsientosService>();
 builder.Services.AddSingleton<IPasarelaPago, PasarelaPagoSimulada>();
 builder.Services.AddScoped<IComprasService, ComprasService>();
+builder.Services.AddScoped<IReportesService, ReportesService>();
 
 var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
               ?? throw new InvalidOperationException("Falta Cors:AllowedOrigins (origenes del frontend).");
