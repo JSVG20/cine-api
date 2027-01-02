@@ -7,4 +7,8 @@ public static class Hora
     public static DateTime Ahora() => DateTime.SpecifyKind(DateTime.UtcNow + Offset, DateTimeKind.Unspecified);
 
     public static DateTime Hoy() => Ahora().Date;
+
+    public static DateTime ALocal(DateTime utc) => DateTime.SpecifyKind(utc + Offset, DateTimeKind.Unspecified);
+
+    public static DateTime AUtc(DateTime local) => DateTime.SpecifyKind(local - Offset, DateTimeKind.Utc);
 }

@@ -68,6 +68,8 @@ public class CineOpciones
         Positivo(Seguridad.IntentosAuthPorMinuto, "Cine:Seguridad:IntentosAuthPorMinuto");
 
         Positivo(Admin.MaximoResultadosUsuarios, "Cine:Admin:MaximoResultadosUsuarios");
+        Positivo(Admin.MaximoDiasReporte, "Cine:Admin:MaximoDiasReporte");
+        Positivo(Admin.DiasReportePorDefecto, "Cine:Admin:DiasReportePorDefecto");
         if (Asientos.Filas is < 1 or > 26) faltas.Add("Cine:Asientos:Filas (entre 1 y 26");
         Positivo(Asientos.Columnas, "Cine:Asientos:Columnas");
         Positivo(Asientos.MaxPorCompra, "Cine:Asientos:MaxPorCompra");
@@ -102,7 +104,7 @@ public class FuncionesOpciones
     public string IdiomaGeneral { get; set; } = string.Empty;
     public string IdiomaFamiliar { get; set; } = string.Empty;
     public List<string> GenerosFamiliares { get; set; } = new();
-    public Dictionary<string, decimal> Precios { get; set; } = new();   // formato -> precio
+    public Dictionary<string, decimal> Precios { get; set; } = new();  
 }
 
 public class SedeOpciones
@@ -142,6 +144,8 @@ public class SeguridadOpciones
 public class AdminOpciones
 {
     public int MaximoResultadosUsuarios { get; set; }
+    public int MaximoDiasReporte { get; set; }
+    public int DiasReportePorDefecto { get; set; }
 }
 
 public class AsientosOpciones
@@ -155,4 +159,5 @@ public class AsientosOpciones
 public class PagosOpciones
 {
     public string PrefijoCodigo { get; set; } = string.Empty;
+
 }
