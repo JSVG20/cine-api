@@ -13,12 +13,16 @@ public class ComprasService : IComprasService
     private readonly CineDbContext _db;
     private readonly IPasarelaPago _pasarela;
     private readonly CineOpciones _cine;
+    private readonly ICorreoService _correo;
+    private readonly ILogger<ComprasService> _log;
 
-    public ComprasService(CineDbContext db, IPasarelaPago pasarela, CineOpciones cine)
+    public ComprasService(CineDbContext db, IPasarelaPago pasarela, CineOpciones cine, ICorreoService correo, ILogger<ComprasService> log)
     {
         _db = db;
         _pasarela = pasarela;
         _cine = cine;
+        _correo = correo;
+        _log = log;
     }
 
     public async Task<ComprasResult> ComprarAsync(int funcionId, Guid usuarioId, CancellationToken ct = default)
@@ -101,7 +105,29 @@ public class ComprasService : IComprasService
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        return new ComprasResult(ComprasStatus.Ok, ADto(compra, Hora.Ahora()));
+        var dto = ADto(compra, Hora.Ahora());
+        await NotificarAsync(usuarioId, dto, ct);
+
+        return new ComprasResult(ComprasStatus.Ok, dto);
+    }
+
+    private async Task NotificarAsync(Guid usuarioId, CompraDto compra, CancellationToken ct)
+    {
+        try
+        {
+            var usuario = await _db.Usuarios.AsNoTracking()
+                .Where(u => u.Id == usuarioId)
+                .Select(u => new { u.Email, u.Nombre })
+                .FirstOrDefaultAsync(ct);
+
+            if (usuario is null) return;
+
+            await _correo.EnviarConfirmacionCompraAsync(usuario.Email, usuario.Nombre, compra, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogError(ex, "No se pudo enviar el correo de la compra {Codigo}.", compra.Codigo);
+        }
     }
 
     public async Task<List<CompraDto>> ListarAsync(Guid usuarioId, CancellationToken ct = default)
